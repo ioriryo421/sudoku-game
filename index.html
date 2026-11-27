@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>9×9 數獨遊戲</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Microsoft JhengHei", sans-serif;
+      background: #f5f7fa; color: #212121; margin: 0; padding: 16px;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    h1 { font-size: 22px; margin: 4px 0 12px; }
+    .top-bar {
+      width: 100%; max-width: 450px; display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 10px; font-size: 15px; font-weight: bold;
+    }
+    select { padding: 4px 8px; font-size: 14px; border-radius: 6px; border: 1px solid #ccc; }
+    .mistakes { color: #d32f2f; }
+    .board {
+      width: 100%; max-width: 450px; aspect-ratio: 1 / 1;
+      display: grid; grid-template-columns: repeat(9, 1fr);
+      border: 3px solid #212121; background: #fff;
+    }
+    .cell {
+      border: 1px solid #bdbdbd; display: flex; justify-content: center; align-items: center;
+      font-size: clamp(18px, 5vw, 26px); cursor: pointer; background: #fff;
+    }
+    .cell:nth-child(3n) { border-right: 2.5px solid #212121; }
+    .cell:nth-child(9n) { border-right: none; }
+    .cell.border-bottom { border-bottom: 2.5px solid #212121; }
+    .cell.fixed { font-weight: bold; color: #212121; }
+    .cell.user { color: #1565c0; }
+    .cell.error { color: #d32f2f; font-weight: bold; }
+    .cell.related { background: #f1f8ff; }
+    .cell.same-num { background: #c8e6c9; }
+    .cell.selected { background: #bbdefb; }
+    .numpad {
+      width: 100%; max-width: 450px; display: grid; grid-template-columns: repeat(9, 1fr);
+      gap: 6px; margin-top: 14px;
+    }
+    .numpad button {
+      aspect-ratio: 1 / 1.15; font-size: 20px; font-weight: bold; border: 1px solid #ccc;
+      border-radius: 8px; background: #fff; color: #1565c0; cursor: pointer;
+    }
+    .numpad button:active { background: #e3f2fd; }
+    .controls {
+      width: 100%; max-width: 450px; display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 8px; margin-top: 10px;
+    }
+    .controls button {
+      padding: 10px 0; font-size: 15px; border: none; border-radius: 8px;
+      background: #e0e0e0; color: #212121; font-weight: bold; cursor: pointer;
+    }
+    .controls button.primary { background: #1976d2; color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>9×9 數獨遊戲</h1>
+  <div class="top-bar">
+    <div>難度：
+      <select id="difficulty" onchange="newGame()">
+        <option value="35">簡單</option>
+        <option value="45" selected>中等</option>
+        <option value="54">困難</option>
+      </select>
+    </div>
+    <div class="mistakes" id="mistakes">錯誤: 0 / 3</div>
+    <div id="timer">時間: 00:00</div>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="numpad" id="numpad"></div>
+  <div class="controls">
+    <button onclick="inputNum(0)">清除</button>
+    <button onclick="undo()">復原</button>
+    <button onclick="giveHint()">提示</button>
+    <button class="primary" onclick="newGame()">開新局</button>
+  </div>
+
+  <script>
+    let board = [], solution = [], fixed = [], history = [];
+    let selected = null, mistakes = 0, elapsed = 0, gameOver = false, timerId = null;
+
+    function isValid(b, r, c, num) {
+      for (let i = 0; i < 9; i++) {
+        if (b[r][i] === num || b[i][c] === num) return false;
+      }
+      const sr = Math.floor(r / 3) * 3, sc = Math.floor(c / 3) * 3;
+      for (let i = sr; i < sr + 3; i++)
+        for (let j = sc; j < sc + 3; j++)
+          if (b[i][j] === num) return false;
+      return true;
+    }
+
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function fillBoard(b) {
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (b[r][c] === 0) {
+            for (let num of shuffle([1,2,3,4,5,6,7,8,9])) {
+              if (isValid(b, r, c, num)) {
+                b[r][c] = num;
+                if (fillBoard(b)) return true;
+                b[r][c] = 0;
+              }
+            }
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function countSolutions(b, limit = 2) {
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (b[r][c] === 0) {
+            let count = 0;
+            for (let num = 1; num <= 9; num++) {
+              if (isValid(b, r, c, num)) {
+                b[r][c] = num;
+                count += countSolutions(b, limit);
+                b[r][c] = 0;
+                if (count >= limit) return count;
+              }
+            }
+            return count;
+          }
+        }
+      }
+      return 1;
+    }
+
+    function generatePuzzle(holes) {
+      const b = Array.from({ length: 9 }, () => Array(9).fill(0));
+      for (let box = 0; box < 9; box += 3) {
+        const nums = shuffle([1,2,3,4,5,6,7,8,9]);
+        let idx = 0;
+        for (let r = box; r < box + 3; r++)
+          for (let c = box; c < box + 3; c++) b[r][c] = nums[idx++];
+      }
+      fillBoard(b);
+      const sol = b.map(row => [...row]);
+      const cells = shuffle([...Array(81).keys()].map(i => [Math.floor(i / 9), i % 9]));
+      let removed = 0;
+      for (let [r, c] of cells) {
+        if (removed >= holes) break;
+        const backup = b[r][c];
+        b[r][c] = 0;
+        if (countSolutions(b.map(row => [...row])) !== 1) b[r][c] = backup;
+        else removed++;
+      }
+      return [b, sol];
+    }
+
+    function newGame() {
+      const holes = parseInt(document.getElementById("difficulty").value);
+      [board, solution] = generatePuzzle(holes);
+      fixed = board.map(row => row.map(v => v !== 0));
+      history = []; selected = null; mistakes = 0; elapsed = 0; gameOver = false;
+      document.getElementById("mistakes").textContent = "錯誤: 0 / 3";
+      document.getElementById("timer").textContent = "時間: 00:00";
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        if (!gameOver) {
+          elapsed++;
+          const m = String(Math.floor(elapsed / 60)).padStart(2, "0");
+          const s = String(elapsed % 60).padStart(2, "0");
+          document.getElementById("timer").textContent = `時間: ${m}:${s}`;
+        }
+      }, 1000);
+      render();
+    }
+
+    function render() {
+      const boardEl = document.getElementById("board");
+      boardEl.innerHTML = "";
+      const [sr, sc] = selected || [-1, -1];
+      const selVal = selected ? board[sr][sc] : 0;
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          if (r === 2 || r === 5) cell.classList.add("border-bottom");
+          const val = board[r][c];
+          if (val !== 0) {
+            cell.textContent = val;
+            if (fixed[r][c]) cell.classList.add("fixed");
+            else if (val === solution[r][c]) cell.classList.add("user");
+            else cell.classList.add("error");
+          }
+          if (selected) {
+            const inBox = Math.floor(r / 3) === Math.floor(sr / 3) && Math.floor(c / 3) === Math.floor(sc / 3);
+            if (r === sr && c === sc) cell.classList.add("selected");
+            else if (selVal !== 0 && val === selVal) cell.classList.add("same-num");
+            else if (r === sr || c === sc || inBox) cell.classList.add("related");
+          }
+          cell.onclick = () => { if (!gameOver) { selected = [r, c]; render(); } };
+          boardEl.appendChild(cell);
+        }
+      }
+    }
+
+    function inputNum(num) {
+      if (gameOver || !selected) return;
+      const [r, c] = selected;
+      if (fixed[r][c] || board[r][c] === num) return;
+      history.push([r, c, board[r][c]]);
+      board[r][c] = num;
+      if (num !== 0 && num !== solution[r][c]) {
+        mistakes++;
+        document.getElementById("mistakes").textContent = `錯誤: ${mistakes} / 3`;
+        render();
+        if (mistakes >= 3) {
+          gameOver = true;
+          setTimeout(() => alert("錯誤次數已達 3 次，挑戰失敗！"), 50);
+        }
+        return;
+      }
+      render();
+      if (board.every((row, ri) => row.every((v, ci) => v === solution[ri][ci]))) {
+        gameOver = true;
+        setTimeout(() => alert(`恭喜過關！總耗時 ${document.getElementById("timer").textContent.replace("時間: ", "")}`), 50);
+      }
+    }
+
+    function undo() {
+      if (gameOver || history.length === 0) return;
+      const [r, c, prev] = history.pop();
+      board[r][c] = prev; selected = [r, c]; render();
+    }
+
+    function giveHint() {
+      if (gameOver) return;
+      const empties = [];
+      for (let r = 0; r < 9; r++)
+        for (let c = 0; c < 9; c++) if (board[r][c] === 0) empties.push([r, c]);
+      if (!empties.length) return;
+      const [r, c] = empties[Math.floor(Math.random() * empties.length)];
+      board[r][c] = solution[r][c]; fixed[r][c] = true; selected = [r, c]; render();
+      if (board.every((row, ri) => row.every((v, ci) => v === solution[ri][ci]))) {
+        gameOver = true;
+        setTimeout(() => alert("已完成所有格子！"), 50);
+      }
+    }
+
+    const pad = document.getElementById("numpad");
+    for (let i = 1; i <= 9; i++) {
+      const btn = document.createElement("button");
+      btn.textContent = i; btn.onclick = () => inputNum(i);
+      pad.appendChild(btn);
+    }
+    document.addEventListener("keydown", e => {
+      if (e.key >= "1" && e.key <= "9") inputNum(parseInt(e.key));
+      else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") inputNum(0);
+    });
+    newGame();
+  </script>
+</body>
+</html>
